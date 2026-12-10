@@ -1,0 +1,351 @@
+DISENTE: HOW THE CODE WORKS
+A plain-language tour of every C# script in the game: what starts it, what it does,
+and what it changes.
+
+Unity 6 | Android, landscape | 56 scripts | First-person horror | Tagalog + English dialogue
+
+
+==========================================================================================
+1. OVERVIEW
+==========================================================================================
+
+Disente is a first-person horror game set in a Filipino province (Sitio Sabang). The player
+is Omar, a city kid staying with his Lola for three days. Each day is its own Unity scene,
+and each day is a chain of small story events: walk somewhere, talk to someone, do a task,
+survive a creature from Philippine folklore (duwende, tiyanak, manananggal).
+
+All scripts live in Assets/Scripts, sorted into folders:
+
+  Player          Omar's movement and camera.
+  Interactions    Story events and things Omar can use (doors, Lola, the well, the bed).
+  AI              The creatures: duwende, tiyanak, manananggal.
+  UI              Dialogue boxes, objective box, menus, options, save slots, joystick.
+  Core            Saving, progress per day, settings, camera and fade helpers.
+  Audio           Footsteps, master volume.
+  Localization    The language setting.
+  Editor          Tools that only run inside Unity (APK build, tree brush, player builder).
+
+Every script starts with a short comment block in the same format:
+  Triggered by - what starts it
+  Does         - what happens on screen
+  Triggers     - what it changes next
+This guide follows the same format.
+
+
+==========================================================================================
+2. HOW THE GAME FLOWS
+==========================================================================================
+
+  Main Menu --PLAY--> Intro video --> Day 1 --rest in bed--> Day 2 --rest on papag--> Day 3
+  Main Menu --LOAD--> any saved day
+  Day 3 --manananggal killed--> back to Main Menu
+
+DAY 1: Omar arrives, gets a biscuit from the Tambay at the sari-sari store, sees two duwende
+kids, leaves the biscuit at the anthill ("Tabi tabi po"), talks to Lola and sleeps.
+Skipping the offering triggers a duwende jumpscare and Day 1 restarts.
+
+DAY 2: Wake up, drink water, meet Josefina in the yard, get a bucket, hear a tiyanak crying,
+take the safe muddy path to the well, fill the bucket in a timing mini-game, bring water to
+Lola and sleep. Taking the rocky path triggers a tiyanak jumpscare and a respawn.
+
+DAY 3: A 1AM phone call to Mama, footsteps on the roof, a manananggal sighting with a
+3-second "run inside" escape, Lola hands over salt and garlic, a timed run between three
+payag (waiting sheds), then the reveal that the manananggal is Tita Josefina. The player
+puts the salt and garlic on her lower body, the screen cuts to black, and the game returns
+to the main menu.
+
+BUILD NOTE: the Android build currently leaves Day 3 out (it is unticked in Build Settings)
+and Day 2 ends with a "This is just the playtest" screen. Both switch over when Day 3 is
+ready.
+
+
+==========================================================================================
+3. HOW A STORY EVENT WORKS
+==========================================================================================
+
+Almost every event script follows the same recipe:
+
+  1. Something starts it. Omar walks into an invisible trigger box, taps the action button,
+     or the previous event's "On Finished" calls it.
+  2. Controls lock. The script sets OmarController.enabled = false and hides the joystick
+     and buttons with UIFade.
+  3. The camera takes over. CutsceneCamera smoothly turns Omar's view toward a face, an
+     object or a creature, and can zoom in.
+  4. Something plays. A VoicedDialogue (one speaker) or a Conversation (several), an
+     animation, a sound, an item flying into Omar's hands.
+  5. Progress is recorded. A flag is set on Day1Progress, Day2Progress or Day3Progress
+     (for example HasBucket = true). The save system reads these flags.
+  6. Control comes back and the next objective appears in the OBJECTIVE box. The event's
+     "On Finished" can start the next step.
+
+Because each step is a separate, reusable piece, a new event is mostly wiring existing
+parts together in the Unity Inspector.
+
+
+==========================================================================================
+4. PLAYER & CONTROLS
+==========================================================================================
+
+OmarController (Player)
+  Moves Omar. Left half of the screen is a joystick, right half is swipe-to-look (WASD and
+  mouse in the editor). Cutscenes switch it off, slow it down or lock the camera. Other
+  scripts call SetLookAngles() after moving the camera themselves so the view doesn't jump.
+
+VirtualJoystick (UI)
+  The on-screen joystick. Appears under the finger and works out which direction to walk.
+
+DoorInteractor (Interactions)
+  The single action button. Every frame it finds the closest usable thing Omar is facing
+  and shows its label ("OPEN", "Talk to Lola", "Rest"). Tapping it runs that thing's action.
+
+Interactable (base class)
+  The parent of everything the action button can use: doors, the cup of water, the anthill,
+  Lola, the well, the bed. Each one says where it is, whether it can be used right now, its
+  label, and what happens when tapped.
+
+InteractableDoor (Interactions)
+  A door that swings open away from Omar or closes, with a sound. Doors can be locked and
+  unlocked by events; their state is saved.
+
+FootstepAudio (Audio)
+  Plays walking sounds while Omar moves and stays quiet during cutscenes.
+
+PixelatedCamera (Core)
+  Renders the 3D world at a lower resolution for a retro look that also runs faster on
+  phones. The UI stays sharp.
+
+TouchLookZone (UI)
+  An empty leftover. Swipe-to-look moved into OmarController; the file stays so the scene
+  doesn't show a "missing script" warning.
+
+
+==========================================================================================
+5. DIALOGUE & LANGUAGE
+==========================================================================================
+
+VoicedDialogue (UI)
+  One speaker's lines (for example Omar's "1AM na!..."). Types the text out in time with a
+  voice clip or a looping "babble" voice, pauses after each sentence, shows SKIP after a few
+  seconds and waits for a tap.
+
+Conversation (UI)
+  A talk between several people. Shows the speaker's name, gives each speaker their own
+  voice and speed, and waits for a tap between lines. A line can also pause until a script
+  says to continue, which is how items get handed over mid-conversation.
+
+GameLanguage (Localization)
+  The saved Tagalog / English choice. ONLY DIALOGUE FOLLOWS IT. Every other piece of text
+  (buttons, objectives, pop-ups, options, SKIP) goes through LocalizedText.Get(), which is
+  locked to English. The Tagalog UI text is kept, so this could be undone later.
+
+LanguageSwitch (UI)
+  The TAGALOG | ENGLISH buttons in the options. Highlights the chosen one.
+
+
+==========================================================================================
+6. PROGRESS & SAVING
+==========================================================================================
+
+Each day has a small "progress" class that holds yes/no facts about the story so far.
+Event scripts set them, other scripts read them to decide what's allowed (Lola only talks
+after the biscuit is offered), and the save system writes them to disk.
+
+Day1Progress (Core)
+  HasBiscuit, BiscuitOffered, TalkedToLola. ResetDay() clears them when the duwende catches
+  Omar.
+
+Day2Progress (Core)
+  DrankWater, TalkedToLola, HasBucket, HasWater, GaveWater, Yawned.
+
+Day3Progress (Core)
+  CalledMama, TalkedToLola, Escaped, HasSaltGarlic, HeardPlan, PayagReached (0 to 3, the
+  run checkpoint), KilledManananggal.
+
+SaveSystem (Core)
+  Four save slots stored as JSON files. A save records the scene, Omar's position and view,
+  every progress flag, which events are finished, door states, the HUD, the current
+  objective and a screenshot for the slot.
+
+SaveRestorer (Core)
+  One per day scene. When a save loads, it runs before every other script and puts the
+  moment back: flags, finished events, doors, HUD, objective, then Omar. That stops the
+  day's intro from replaying.
+
+SaveableEvent (Core)
+  Sits next to a story event. When the event finishes it is marked done; after loading, it
+  hides or shows whatever the finished event changed, so the world looks like it already
+  happened.
+
+ISaveState (interface in SaveSystem)
+  For events that need to remember something extra, such as where the biscuit was left on
+  the anthill.
+
+
+==========================================================================================
+7. SHARED HELPERS
+==========================================================================================
+
+Small pieces of code used by many events, so each event script stays short.
+
+CutsceneCamera (Core)
+  Remembers where Omar was looking, eases his camera toward a point and zoom, then hands
+  control back. HeadOf() finds a character's head to look at.
+
+UIFade (Core)
+  Hides and fades the HUD back in around cutscenes, and plays the "You got: ..." item
+  pop-up.
+
+Eyelids (Core)
+  Two black bars that close and open like eyelids, for waking up and falling asleep.
+
+SceneFader (Core)
+  Covers the screen in black, loads a scene and fades back in.
+
+ObjectiveHUD / SetObjective (UI)
+  The OBJECTIVE box at the top right. Fades the new objective in with a sound.
+  SetObjective objects let a dialogue's "On Finished" set an objective without any code.
+
+MobileAppSettings (Core)
+  Runs once at launch: 60 fps, the screen never sleeps, landscape only.
+
+
+==========================================================================================
+8. DAY 1 SCRIPTS
+==========================================================================================
+
+VideoSceneLoader (Prologue)
+  Plays the intro video after PLAY, shows SKIP, then loads Day 1 with a fade.
+
+FocusDialogueTrigger
+  When Omar walks close to something important (like the anthill), the camera turns and
+  zooms to it with a gentle sway while a line plays.
+
+TambayEncounter
+  At the sari-sari store Omar calls "Tao po!" and the Tambay pops up beside him with a
+  jumpscare sound, then they talk.
+
+BiscuitHandoff
+  At a set line of the Tambay talk, the biscuit floats from his hand to Omar. Sets
+  HasBiscuit and shows the biscuit HUD icon.
+
+WalkToSeat
+  After the talk the Tambay walks to his seat and sits down.
+
+KidSightingEvent (AI/Duwende)
+  Two parts: the camera follows a duwende kid running across the road and vanishing, then
+  another drops into a bucket. Only the joystick is shown during part 2.
+
+OfferAtAnthill
+  Action button at the anthill: the biscuit floats onto the mound and stays there, Omar
+  says "Tabi tabi po...". Sets BiscuitOffered.
+
+DuwendeJumpscare (AI/Duwende)
+  The fail condition. Reaching Lola's house without offering the biscuit makes a duwende
+  scream in Omar's face, and Day 1 restarts.
+
+TalkToLola
+  Talk to Lola after the offering. Sets TalkedToLola, which unlocks the bed.
+
+RestInBed
+  Used on Day 1 (bed) and Day 2 (papag). Omar lies down, his eyes close, a title shows on
+  black, and the next scene loads.
+
+
+==========================================================================================
+9. DAY 2 SCRIPTS
+==========================================================================================
+
+WakeUpSequence
+  Black screen, Omar on the papag, eyes open with two slow blinks, he stands up. Also
+  starts Day 3.
+
+DrinkWater
+  The cup lifts to Omar's face and tilts as he drinks. Unlocks the front door.
+
+LolaYardEvent
+  Stepping off the porch starts the talk with Lola and Josefina. Josefina walks away at a
+  set line, and the bucket flies to Omar at another. Bucket HUD icon appears.
+
+TiyanakSightingEvent (AI/Tiyanak)
+  Part 1: a baby cries near the old house. Part 2: the tiyanak crawls out of the trash
+  pile, stares at Omar and crawls into the trees.
+
+TiyanakJumpscare (AI/Tiyanak)
+  The rocky (wrong) path: a tiyanak screeches in Omar's face and he respawns. Progress is
+  kept.
+
+WellMinigame
+  A needle sweeps across a bar; tap PULL in the green zone 5 times in a row. A miss resets
+  the count with a bucket-falling sound. Then "Sa wakas! Tubig!" and the objective
+  "Go back home".
+
+Day2LolaTalk
+  Lola moves to the clothesline once Omar has water; talking to her hands it over.
+
+YawnAfterMoving
+  Two seconds after Omar starts walking again he yawns, and the papag's Rest button appears.
+
+
+==========================================================================================
+10. DAY 3 SCRIPTS
+==========================================================================================
+
+Day3NightEvent (Interactions)
+  Part 1: "1AM na!", a phone rises into Omar's hand and he calls Mama. Her voice is run
+  through audio filters so it sounds like a phone speaker. A bang on the roof cuts him off,
+  roof footsteps start and the camera jolts up.
+  Part 2: walking near Lola starts her line; the front door unlocks.
+  Part 3: one second after Omar escapes back inside, Lola explains the plan and hands over
+  salt and garlic, which float up to him. A salt-and-garlic icon appears in the HUD.
+
+ManananggalSighting (AI/Manananggal)
+  Stepping off the porch: the manananggal hovers over Lola's roof with flapping wings, flies
+  to a closer spot and screams. "RUN INSIDE THE HOUSE" and a 3-second countdown follow.
+  Inside in time: the door slams shut and locks. Too slow: a face jumpscare, and Day 3
+  restarts.
+
+ManananggalChase (AI/Manananggal)
+  The run: four timed legs (7.5, 5.9, 6.0 and 6.7 seconds, each the measured running time
+  plus 2 seconds) from Lola's door past three payag to the old house. Under a payag roof is
+  safe. Running out of time means being mauled, then respawning at the last safe spot.
+  The end: Omar walks forward on his own, the manananggal appears above the old house and
+  reveals she is Tita Josefina. A KILL THE MANANANGGAL button appears; Omar walks to her
+  lower body and starts placing the salt and garlic. Halfway down the screen cuts to black,
+  and 4 seconds later the main menu loads.
+
+
+==========================================================================================
+11. MENUS & SETTINGS
+==========================================================================================
+
+MainMenu
+  PLAY loads the intro video. LOAD and OPTIONS open their panels.
+
+InGameOptions
+  The ||| button: pauses the game, takes a screenshot for the save slot, and only allows
+  saving when no cutscene is playing.
+
+SaveSlotsUI
+  The four save slots with SAVE / LOAD tabs and Yes / No confirmations. On the main menu it
+  is load-only.
+
+MasterVolume + MasterVolumeSlider
+  One volume for every sound, saved between sessions.
+
+CameraSensitivity + CameraSensitivitySlider
+  How fast swiping turns the camera, 25% to 200%, saved between sessions.
+
+
+==========================================================================================
+12. EDITOR TOOLS (only run inside Unity, not part of the game on the phone)
+==========================================================================================
+
+DisenteBuild
+  Menu Disente > Build Android APK: builds the ticked scenes into G:\Disente.apk.
+
+MultiTreeBrush
+  Paints a random mix of tree types on the terrain in one stroke.
+
+OmarPlayerBuilder
+  Menu Tools > Omar > Create Player: builds a ready-to-use Omar with camera and mobile
+  controls in any scene.
